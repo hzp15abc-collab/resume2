@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>何志鹏 | 3D Resume</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'SF Pro Display', sans-serif; }
+        
+        /* 加载页 */
+        #loader {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 999; display: flex; flex-direction: column; justify-content: center; align-items: center;
+            color: #D4AF37; font-size: 14px; letter-spacing: 2px; transition: opacity 0.5s;
+        }
+
+        /* 详情弹窗容器 - 增加 3D 透视 */
+        #overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; 
+            display: flex; justify-content: center; align-items: center;
+            z-index: 10;
+            perspective: 1000px; /* 开启 3D 视窗 */
+        }
+        
+        /* 详情卡片 - 初始状态为极小 */
+        #content-card {
+            width: 85%; max-width: 600px; max-height: 80vh;
+            background: rgba(10, 10, 10, 0.95);
+            border: 1px solid #D4AF37;
+            padding: 40px; border-radius: 8px;
+            color: #fff; 
+            
+            /* 关键动画初始状态 */
+            opacity: 0;
+            transform: translateZ(-500px) rotateX(20deg); 
+            transition: all 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            
+            overflow-y: auto; pointer-events: auto;
+            box-shadow: 0 0 50px rgba(212, 175, 55, 0.3), inset 0 0 20px rgba(212, 175, 55, 0.1);
+        }
+
+        /* 激活状态：卡片飞到眼前 */
+        #overlay.active #content-card {
+            opacity: 1;
+            transform: translateZ(0) rotateX(0);
+        }
+
+        h2 { color: #D4AF37; margin-top: 0; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 15px; font-size: 24px;}
+        p, li { color: #ccc; line-height: 1.8; font-size: 15px; }
+        b { color: #fff; font-weight: bold; }
+        
+        #close-btn {
+            position: absolute; top: 20px; right: 20px;
+            width: 40px; height: 40px; border: 1px solid #D4AF37; 
+            border-radius: 50%; color: #D4AF37; font-size: 24px; 
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer; transition: 0.3s;
+        }
+        #close-btn:hover { background: #D4AF37; color: #000; box-shadow: 0 0 15px #D4AF37; }
+
+        #hint {
+            position: absolute; bottom: 30px; width: 100%; text-align: center;
+            color: rgba(255,255,255,0.4); font-size: 12px; letter-spacing: 2px;
+            pointer-events: none; animation: pulse 2s infinite; text-transform: uppercase;
+        }
+        @keyframes pulse { 0% { opacity: 0.3; } 50% { opacity: 1; } 100% { opacity: 0.3; } }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+</head>
+<body>
+
+    <div id="loader">
+        <div>SYSTEM INITIALIZING...</div>
+        <div style="font-size:10px; color:#666; margin-top:10px;">LOADING ASSETS</div>
+    </div>
+
+    <div id="canvas-container"></div>
+    <div id="hint">点击 3D 模块进入 | CLICK OBJECTS</div>
+
+    <div id="overlay">
+        <div id="content-card">
+            <div id="close-btn">×</div>
+            <div id="text-inject"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 数据配置 (中文版) ---
+        const profileData = {
+            "IDENTITY": {
+                label: "核心身份",
+                color: 0x00aaff, // 科技蓝
+                type: "CUBE", // 立方体
+                title: "核心身份 | Identity",
+                html: `<p><b>“金融逻辑 × 材料创业 × AI应用”</b></p><p>我不仅是一名市场总监，更是一名拥有10年银行背景的产品人。</p><ul><li><b>当前角色:</b> 广州磐艺装饰 (Natural Surface) 联合创始人 & CMO</li><li><b>独特优势:</b> 将复杂的工匠经验转化为标准化的产品流程。</li></ul>`
+            },
+            "SKILLS": {
+                label: "能力矩阵",
+                color: 0xff0055, // 赛博红
+                type: "ISO", // 多面体
+                title: "能力矩阵 | Skills",
+                html: `<p>打造“高产能型”市场团队的核心武器：</p><ul><li><b>品牌定位:</b> 卖点提炼 / 价格锚定 / 叙事体系</li><li><b>渠道拓展:</b> 华南->全国布局，新加坡/泰国海外代理</li><li><b>AI 赋能:</b> 辅助文案生成、流程设计与计算工具开发</li></ul>`
+            },
+            "CAREER": {
+                label: "职业轨迹",
+                color: 0x00ffaa, // 荧光绿
+                type: "TORUS", // 圆环
+                title: "职业轨迹 | Career",
+                html: `<p><b>2022.05 - 至今 | 广州磐艺装饰</b><br><span style="color:#D4AF37">联合创始人 & CMO</span><br>构建微岩石品牌闭环；主导海外业务拓展。</p><hr style="border:0;border-top:1px dashed #444"><p><b>2012 - 2022 | 广州银行信用卡中心</b><br><span style="color:#D4AF37">产品经理 (10年)</span><br>负责信用卡产品全生命周期管理；跨部门亿级项目统筹。</p>`
+            },
+            "VISION": {
+                label: "未来愿景",
+                color: 0xffaa00, // 琥珀金
+                type: "SPHERE", // 球体
+                title: "未来愿景 | Vision",
+                html: `<p><b>BECOME A BRAND EXPERT</b></p><p>致力于成为中国微岩石/新材料领域的品牌构建专家。</p><ul><li>打造可复制的工程服务体系</li><li>用 AI 技术持续提升传统材料行业效率</li><li>将品牌影响力推向更广阔的国际市场</li></ul>`
+            }
+        };
+
+        // --- 2. 场景初始化 ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.03); // 黑色深渊雾气
+
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 22; // 初始距离
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // --- 3. 核心节点：照片与名字 ---
+        const centerGroup = new THREE.Group();
+        scene.add(centerGroup);
+
+        const textureLoader = new THREE.TextureLoader();
+        // ★★★ 这里必须确保你的图片文件名正确 ★★★
+        const imageURL = 'IMG_4633.JPG'; 
+
+        textureLoader.load(imageURL, (tex) => {
+            createCenterAvatar(tex);
+            document.getElementById('loader').style.opacity = 0;
+            setTimeout(() => document.getElementById('loader').style.display = 'none', 500);
+        }, undefined, (err) => {
+            console.log("Image Load Error, using fallback");
+            // 备用方案：如果没有图片，显示金色光盘
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(128,128,120,0,Math.PI*2); ctx.fill();
+            ctx.strokeStyle = '#D4AF37'; ctx.lineWidth=10; ctx.stroke();
+            const fallbackTex = new THREE.CanvasTexture(canvas);
+            createCenterAvatar(fallbackTex);
+            document.getElementById('loader').style.display = 'none';
+        });
+
+        function createCenterAvatar(texture) {
+            texture.center.set(0.5, 0.5);
+            
+            // 1. 照片圆盘
+            const geo = new THREE.CircleGeometry(3, 64);
+            const mat = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+            const mesh = new THREE.Mesh(geo, mat);
+            centerGroup.add(mesh);
+
+            // 2. 金色旋转光环
+            const ringGeo = new THREE.RingGeometry(3.1, 3.2, 64);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xD4AF37, side: THREE.DoubleSide, transparent:true, opacity:0.8 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            centerGroup.add(ring);
+            
+            // 3. 动态流光圈 (外层)
+            const glowGeo = new THREE.RingGeometry(3.4, 3.45, 64);
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+            const glowRing = new THREE.Mesh(glowGeo, glowMat);
+            centerGroup.add(glowRing);
+            // 简单的动画逻辑在 animate 中写
+
+            // 4. 文字：何志鹏简历
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 512; canvas.height = 128;
+            ctx.font = "Bold 60px 'Microsoft YaHei', sans-serif";
+            ctx.fillStyle = "#D4AF37";
+            ctx.textAlign = "center";
+            ctx.shadowColor = "rgba(212, 175, 55, 0.8)";
+            ctx.shadowBlur = 15;
+            ctx.fillText("何志鹏简历", 256, 80);
+            
+            const textTex = new THREE.CanvasTexture(canvas);
+            const textMat = new THREE.SpriteMaterial({ map: textTex, transparent: true });
+            const textSprite = new THREE.Sprite(textMat);
+            textSprite.position.y = -4.2; 
+            textSprite.scale.set(6, 1.5, 1);
+            centerGroup.add(textSprite);
+        }
+
+        // --- 4. 环绕 3D 模块 (立体图表) ---
+        const orbitGroup = new THREE.Group();
+        scene.add(orbitGroup);
+        const interactableObjects = []; // 用于点击检测
+
+        const keys = Object.keys(profileData);
+        keys.forEach((key, index) => {
+            const data = profileData[key];
+            const angle = (index / keys.length) * Math.PI * 2;
+            const radius = 9;
+            const x = Math.cos(angle) * radius;
+            const y = Math.sin(angle) * radius;
+
+            const itemGroup = new THREE.Group();
+            itemGroup.position.set(x, y, 0);
+            orbitGroup.add(itemGroup);
+
+            // A. 创建 3D 几何体图标
+            let geo, mat;
+            // 线框材质，看起来更有科技感
+            const wireMat = new THREE.MeshBasicMaterial({ color: data.color, wireframe: true });
+            const solidMat = new THREE.MeshBasicMaterial({ color: data.color, transparent: true, opacity: 0.2 });
+
+            if(data.type === "CUBE") geo = new THREE.BoxGeometry(2, 2, 2);
+            else if(data.type === "ISO") geo = new THREE.IcosahedronGeometry(1.5, 0);
+            else if(data.type === "TORUS") geo = new THREE.TorusGeometry(1.2, 0.4, 16, 50);
+            else geo = new THREE.SphereGeometry(1.5, 16, 16);
+
+            const mesh = new THREE.Mesh(geo, wireMat);
+            const coreMesh = new THREE.Mesh(geo, solidMat); // 内部实体，增加层次
+            coreMesh.scale.set(0.8, 0.8, 0.8);
+            
+            mesh.userData = { id: key }; // 绑定数据ID
+            coreMesh.userData = { id: key };
+
+            itemGroup.add(mesh);
+            itemGroup.add(coreMesh);
+            interactableObjects.push(mesh); // 只检测外层
+
+            // B. 中文标签
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 256; canvas.height = 64;
+            ctx.font = "Bold 40px 'Microsoft YaHei', sans-serif";
+            ctx.fillStyle = "white";
+            ctx.textAlign = "center";
+            ctx.fillText(data.label, 128, 45);
+            
+            const labelTex = new THREE.CanvasTexture(canvas);
+            const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex }));
+            labelSprite.position.y = -1.8;
+            labelSprite.scale.set(4, 1, 1);
+            itemGroup.add(labelSprite);
+
+            // 保存引用以便旋转动画
+            itemGroup.userData = { rotationSpeed: Math.random() * 0.02 + 0.01 };
+        });
+
+        // --- 5. 粒子背景 (拉伸效果) ---
+        const starsGeo = new THREE.BufferGeometry();
+        const starsCount = 3000;
+        const posArray = new Float32Array(starsCount * 3);
+        for(let i=0; i<starsCount*3; i++) {
+            posArray[i] = (Math.random() - 0.5) * 100;
+        }
+        starsGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const starsMat = new THREE.PointsMaterial({ size: 0.08, color: 0xffffff, transparent: true, opacity: 0.6 });
+        const starMesh = new THREE.Points(starsGeo, starsMat);
+        scene.add(starMesh);
+
+        // --- 6. 交互逻辑 ---
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let isZoomed = false;
+
+        window.addEventListener('click', onInteract);
+        window.addEventListener('touchstart', onInteract);
+
+        function onInteract(event) {
+            if(isZoomed) return;
+            
+            let cx = event.clientX;
+            let cy = event.clientY;
+            if (event.changedTouches) {
+                cx = event.changedTouches[0].clientX;
+                cy = event.changedTouches[0].clientY;
+            }
+
+            mouse.x = (cx / window.innerWidth) * 2 - 1;
+            mouse.y = -(cy / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(interactableObjects);
+
+            if (intersects.length > 0) {
+                const targetObj = intersects[0].object;
+                // 获取整个组的位置
+                const targetGroupPos = targetObj.parent.position;
+                warpTo(targetGroupPos, targetObj.userData.id);
+            }
+        }
+
+        function warpTo(position, id) {
+            isZoomed = true;
+            document.getElementById('hint').style.display = 'none';
+
+            // 1. 镜头冲刺动画 (Exponential 模拟曲速引擎)
+            // 目标点：物体前方 Z+4
+            const targetPos = { x: position.x, y: position.y, z: 4 };
+
+            new TWEEN.Tween(camera.position)
+                .to(targetPos, 1000) // 1秒冲刺
+                .easing(TWEEN.Easing.Exponential.InOut)
+                .onUpdate(() => {
+                    // 飞行过程中稍微拉长粒子，制造速度感
+                    starMesh.scale.z = 5; 
+                })
+                .onComplete(() => {
+                    starMesh.scale.z = 1; // 恢复
+                    showContent(id);
+                })
+                .start();
+            
+            // 2. 相机朝向也平滑过渡 (可选，这里简单 LookAt 即可)
+        }
+
+        function showContent(id) {
+            const data = profileData[id];
+            const injectDiv = document.getElementById('text-inject');
+            injectDiv.innerHTML = `<h2>${data.title}</h2>${data.html}`;
+            
+            const overlay = document.getElementById('overlay');
+            overlay.classList.add('active'); // 触发 CSS 3D 动画
+            overlay.style.pointerEvents = "auto";
+        }
+
+        document.getElementById('close-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            resetCamera();
+        });
+
+        function resetCamera() {
+            const overlay = document.getElementById('overlay');
+            overlay.classList.remove('active');
+            overlay.style.pointerEvents = "none";
+
+            // 飞回原点
+            new TWEEN.Tween(camera.position)
+                .to({ x: 0, y: 0, z: 22 }, 1200)
+                .easing(TWEEN.Easing.Exponential.Out)
+                .onComplete(() => {
+                    isZoomed = false;
+                    document.getElementById('hint').style.display = 'block';
+                })
+                .start();
+        }
+
+        // --- 7. 动画循环 ---
+        function animate(time) {
+            requestAnimationFrame(animate);
+            TWEEN.update(time);
+
+            if (!isZoomed) {
+                // 整体旋转
+                orbitGroup.rotation.z -= 0.002;
+                
+                // 3D 图表自转
+                orbitGroup.children.forEach(group => {
+                    // 让文字保持正立 (反向旋转抵消父级旋转)
+                    group.rotation.z = -orbitGroup.rotation.z; 
+                    
+                    // 让 3D 几何体自转 (取第一个子元素)
+                    const mesh = group.children[0];
+                    const core = group.children[1];
+                    mesh.rotation.x += 0.01;
+                    mesh.rotation.y += 0.01;
+                    core.rotation.x += 0.01;
+                    core.rotation.y += 0.01;
+                });
+
+                // 背景微动
+                starMesh.rotation.y += 0.0005;
+            }
+            
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // 窗口自适应
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
